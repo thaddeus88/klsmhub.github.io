@@ -3620,63 +3620,11 @@
             pendingPhotos = [];
             closeModal();
             const synced = await saveAllData();
-        async function saveFireExtinguisher(e, editIndex) {
-            e.preventDefault();
-            const record = {
-                id: document.getElementById('pfeId').value.trim(),
-                type: document.getElementById('pfeType').value,
-                capacity: document.getElementById('pfeCap').value.trim(),
-                mfgYear: document.getElementById('pfeMfgYear').value.trim(),
-                zone: document.getElementById('pfeZone').value,
-                pressure: document.getElementById('pfePressure').value,
-                expiry: document.getElementById('pfeExpiry').value,
-                status: document.getElementById('pfeStatus').value,
-                updatedAt: Date.now()
-            };
-
-            if (editIndex !== null && editIndex !== undefined) {
-                fireExtinguishers[editIndex] = record;
-            } else {
-                fireExtinguishers.push(record);
+            if (synced) {
+                showToast(unsatCount > 0
+                    ? `Zone inspection submitted & synced! ${unsatCount} unsatisfactory finding(s) auto-logged.`
+                    : "Zone inspection submitted & synced to Cloud!");
             }
-            closeModal();
-            await saveAllData();
-            showToast(editIndex !== null && editIndex !== undefined ? "Fire extinguisher updated & synced!" : "New fire extinguisher added & synced!");
-        }
-        async function saveFirePump(e, editIndex) {
-            e.preventDefault();
-            const isEdit = editIndex !== null && editIndex !== undefined && firePumps[editIndex];
-            const record = {
-                id: isEdit ? firePumps[editIndex].id : `HRP-${Date.now()}`,
-                equipCategory: document.getElementById('pumpEquipCategory').value,
-                name: document.getElementById('pumpName').value,
-                hoseCondition: document.getElementById('pumpHoseCondition')?.value || "Good",
-                coupling: document.getElementById('pumpCoupling')?.value || "Good",
-                nozzle: document.getElementById('pumpNozzle')?.value || "Functional",
-                hydrantBox: document.getElementById('pumpHydrantBox')?.value || "Good",
-                valve: document.getElementById('pumpValve')?.value || "Operational",
-                batteryCond: document.getElementById('pumpBatteryCond')?.value || "Good (12.8V)",
-                engineOil: document.getElementById('pumpEngineOil')?.value || "Normal Level",
-                dieselFuel: document.getElementById('pumpDieselFuel')?.value || "Full (>80%)",
-                radiatorCoolant: document.getElementById('pumpRadiatorCoolant')?.value || "Normal Level",
-                controlPanel: document.getElementById('pumpControlPanel')?.value || "Auto Mode / Good",
-                inletOutletValve: document.getElementById('pumpInletOutletValve')?.value || "Open & Operational",
-                pressureGauge: document.getElementById('pumpPressureGauge')?.value || "Functional",
-                electricMotor: document.getElementById('pumpElectricMotor')?.value || "Good / Normal",
-                lastTest: document.getElementById('pumpLastTest').value,
-                status: document.getElementById('pumpStatus').value,
-                updatedAt: Date.now()
-            };
-
-            if (editIndex !== null && editIndex !== undefined) {
-                firePumps[editIndex] = record;
-            } else {
-                firePumps.push(record);
-            }
-            closeModal();
-            await saveAllData();
-            showToast(editIndex !== null && editIndex !== undefined ? "Fire equipment / pump updated & synced!" : "New Fire equipment / pump added & synced!");
-        }
         }
 
         // --- FIRE FIGHTING EQUIPMENT CHECKLIST (EXTINGUISHERS & PUMPS) ---
@@ -3829,28 +3777,44 @@
             `);
         }
 
-        function saveFireExtinguisher(e, editIndex) {
+        // FIXED: Sets strictly newer updatedAt so Cloud Sync keeps status edits instead of reverting to old cloud values
+        async function saveFireExtinguisher(e, editIndex) {
             e.preventDefault();
-            const record = {
-                id: document.getElementById('pfeId').value.trim(),
-                type: document.getElementById('pfeType').value,
-                capacity: document.getElementById('pfeCap').value.trim(),
-                mfgYear: document.getElementById('pfeMfgYear').value.trim(),
-                zone: document.getElementById('pfeZone').value,
-                pressure: document.getElementById('pfePressure').value,
-                expiry: document.getElementById('pfeExpiry').value,
-                status: document.getElementById('pfeStatus').value
-            };
+            try {
+                const isEdit = editIndex !== null && editIndex !== undefined && Boolean(fireExtinguishers[editIndex]);
+                const existing = isEdit ? fireExtinguishers[editIndex] : null;
+                const oldKey = existing ? (existing.id || `${existing.zone}_${existing.type}`) : null;
 
-            if (editIndex !== null && editIndex !== undefined) {
-                fireExtinguishers[editIndex] = record;
-                showToast("Fire extinguisher updated!");
-            } else {
-                fireExtinguishers.push(record);
-                showToast("New fire extinguisher added!");
+                const record = {
+                    ...(existing || {}),
+                    id: document.getElementById('pfeId').value.trim(),
+                    type: document.getElementById('pfeType').value,
+                    capacity: document.getElementById('pfeCap').value.trim(),
+                    mfgYear: document.getElementById('pfeMfgYear').value.trim(),
+                    zone: document.getElementById('pfeZone').value,
+                    pressure: document.getElementById('pfePressure').value,
+                    expiry: document.getElementById('pfeExpiry').value,
+                    status: document.getElementById('pfeStatus').value,
+                    updatedAt: Math.max(Date.now(), Number(existing?.updatedAt || 0) + 1)
+                };
+
+                const newKey = record.id || `${record.zone}_${record.type}`;
+                deletedRecordKeys = deletedRecordKeys.filter(k => k !== newKey);
+
+                if (isEdit) {
+                    fireExtinguishers[editIndex] = record;
+                } else {
+                    fireExtinguishers.push(record);
+                }
+
+                closeModal();
+                const renamedOldKey = (oldKey && oldKey !== newKey) ? oldKey : null;
+                await saveAllData(renamedOldKey);
+                showToast(isEdit ? "Fire extinguisher updated & synced!" : "New fire extinguisher added & synced!");
+            } catch (err) {
+                console.error("Failed to save fire extinguisher:", err);
+                showToast("Error saving extinguisher. Please try again.");
             }
-            saveAllData();
-            closeModal();
         }
 
         // --- HOSE REEL, HYDRANT & PUMP ---
@@ -4124,39 +4088,54 @@
             `);
         }
 
-        function saveFirePump(e, editIndex) {
+        // FIXED: Preserves existing fields (like location) and sets strictly newer updatedAt so Cloud Sync keeps status edits
+        async function saveFirePump(e, editIndex) {
             e.preventDefault();
-            const isEdit = editIndex !== null && editIndex !== undefined && firePumps[editIndex];
-            const record = {
-                id: isEdit ? firePumps[editIndex].id : `HRP-${Date.now()}`,
-                equipCategory: document.getElementById('pumpEquipCategory').value,
-                name: document.getElementById('pumpName').value,
-                hoseCondition: document.getElementById('pumpHoseCondition')?.value || "Good",
-                coupling: document.getElementById('pumpCoupling')?.value || "Good",
-                nozzle: document.getElementById('pumpNozzle')?.value || "Functional",
-                hydrantBox: document.getElementById('pumpHydrantBox')?.value || "Good",
-                valve: document.getElementById('pumpValve')?.value || "Operational",
-                batteryCond: document.getElementById('pumpBatteryCond')?.value || "Good (12.8V)",
-                engineOil: document.getElementById('pumpEngineOil')?.value || "Normal Level",
-                dieselFuel: document.getElementById('pumpDieselFuel')?.value || "Full (>80%)",
-                radiatorCoolant: document.getElementById('pumpRadiatorCoolant')?.value || "Normal Level",
-                controlPanel: document.getElementById('pumpControlPanel')?.value || "Auto Mode / Good",
-                inletOutletValve: document.getElementById('pumpInletOutletValve')?.value || "Open & Operational",
-                pressureGauge: document.getElementById('pumpPressureGauge')?.value || "Functional",
-                electricMotor: document.getElementById('pumpElectricMotor')?.value || "Good / Normal",
-                lastTest: document.getElementById('pumpLastTest').value,
-                status: document.getElementById('pumpStatus').value
-            };
+            try {
+                const isEdit = editIndex !== null && editIndex !== undefined && Boolean(firePumps[editIndex]);
+                const existing = isEdit ? firePumps[editIndex] : null;
+                const oldKey = existing ? (existing.id || `${existing.name}_${existing.equipCategory}`) : null;
 
-            if (editIndex !== null && editIndex !== undefined) {
-                firePumps[editIndex] = record;
-                showToast("Fire equipment / pump record updated!");
-            } else {
-                firePumps.push(record);
-                showToast("New Fire equipment / pump record added!");
+                const record = {
+                    ...(existing || {}),
+                    id: isEdit ? (existing.id || `HRP-${Date.now()}`) : `HRP-${Date.now()}`,
+                    equipCategory: document.getElementById('pumpEquipCategory').value,
+                    name: document.getElementById('pumpName').value.trim(),
+                    hoseCondition: document.getElementById('pumpHoseCondition')?.value || "Good",
+                    coupling: document.getElementById('pumpCoupling')?.value || "Good",
+                    nozzle: document.getElementById('pumpNozzle')?.value || "Functional",
+                    hydrantBox: document.getElementById('pumpHydrantBox')?.value || "Good",
+                    valve: document.getElementById('pumpValve')?.value || "Operational",
+                    batteryCond: document.getElementById('pumpBatteryCond')?.value || "Good (12.8V)",
+                    engineOil: document.getElementById('pumpEngineOil')?.value || "Normal Level",
+                    dieselFuel: document.getElementById('pumpDieselFuel')?.value || "Full (>80%)",
+                    radiatorCoolant: document.getElementById('pumpRadiatorCoolant')?.value || "Normal Level",
+                    controlPanel: document.getElementById('pumpControlPanel')?.value || "Auto Mode / Good",
+                    inletOutletValve: document.getElementById('pumpInletOutletValve')?.value || "Open & Operational",
+                    pressureGauge: document.getElementById('pumpPressureGauge')?.value || "Functional",
+                    electricMotor: document.getElementById('pumpElectricMotor')?.value || "Good / Normal",
+                    lastTest: document.getElementById('pumpLastTest').value,
+                    status: document.getElementById('pumpStatus').value,
+                    updatedAt: Math.max(Date.now(), Number(existing?.updatedAt || 0) + 1)
+                };
+
+                const newKey = record.id || `${record.name}_${record.equipCategory}`;
+                deletedRecordKeys = deletedRecordKeys.filter(k => k !== newKey);
+
+                if (isEdit) {
+                    firePumps[editIndex] = record;
+                } else {
+                    firePumps.push(record);
+                }
+
+                closeModal();
+                const migratedOldKey = (oldKey && oldKey !== newKey) ? oldKey : null;
+                await saveAllData(migratedOldKey);
+                showToast(isEdit ? "Fire equipment / pump record updated & synced!" : "New Fire equipment / pump record added & synced!");
+            } catch (err) {
+                console.error("Failed to save fire pump/hydrant record:", err);
+                showToast("Error saving equipment record. Please try again.");
             }
-            saveAllData();
-            closeModal();
         }
 
         function deleteFireExtinguisher(index) {
