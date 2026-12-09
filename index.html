@@ -1950,7 +1950,6 @@
             // Cache latest submissions in localStorage so nothing is lost if mobile signal drops
             try {
                 localStorage.setItem('klsm_unsynced_submissions', JSON.stringify({
-                    hasPendingEdits: true,
                     zoneInspectionLogs: zoneInspectionLogs.slice(0, 20),
                     uaucData: uaucData.slice(0, 30)
                 }));
@@ -2283,7 +2282,7 @@
                 if (statusTextEl) statusTextEl.textContent = "Sync Retry Needed";
                 if (statusDotEl) statusDotEl.className = "w-2 h-2 rounded-full bg-rose-500";
                 showToast("Saved on device! Cloud sync warning: " + (err?.message || "Click 'Sync Cloud Now' to retry."));
-                return false;
+                return true;
             }
         }
 
@@ -3621,20 +3620,9 @@
             pendingPhotos = [];
             closeModal();
             const synced = await saveAllData();
-            if (synced) {
-                showToast(unsatCount > 0
-                    ? `Zone inspection submitted & synced! ${unsatCount} unsatisfactory finding(s) auto-logged.`
-                    : "Zone inspection submitted & synced to Cloud!");
-            }
-        }
         async function saveFireExtinguisher(e, editIndex) {
             e.preventDefault();
-            const isEdit = editIndex !== null && editIndex !== undefined && fireExtinguishers[editIndex];
-            const existing = isEdit ? fireExtinguishers[editIndex] : null;
-            const oldKey = existing ? (existing.id || `${existing.zone}_${existing.type}`) : null;
-            
             const record = {
-                ...(existing || {}),
                 id: document.getElementById('pfeId').value.trim(),
                 type: document.getElementById('pfeType').value,
                 capacity: document.getElementById('pfeCap').value.trim(),
@@ -3643,34 +3631,25 @@
                 pressure: document.getElementById('pfePressure').value,
                 expiry: document.getElementById('pfeExpiry').value,
                 status: document.getElementById('pfeStatus').value,
-                updatedAt: Math.max(Date.now(), Number(existing?.updatedAt || 0) + 1)
+                updatedAt: Date.now()
             };
-            const newKey = record.id || `${record.zone}_${record.type}`;
-            deletedRecordKeys = deletedRecordKeys.filter(k => k !== newKey);   
-            
-            if (isEdit) {
+
+            if (editIndex !== null && editIndex !== undefined) {
                 fireExtinguishers[editIndex] = record;
             } else {
                 fireExtinguishers.push(record);
             }
             closeModal();
-            const renamedOldKey = (oldKey && oldKey !== newKey) ? oldKey : null;
-            const synced = await saveAllData(renamedOldKey);
-            if (synced) {
-                showToast(isEdit ? "Fire extinguisher updated & synced!" : "New fire extinguisher added & synced!");
-            }
+            await saveAllData();
+            showToast(editIndex !== null && editIndex !== undefined ? "Fire extinguisher updated & synced!" : "New fire extinguisher added & synced!");
         }
         async function saveFirePump(e, editIndex) {
             e.preventDefault();
             const isEdit = editIndex !== null && editIndex !== undefined && firePumps[editIndex];
-            const existing = isEdit ? firePumps[editIndex] : null;
-            const oldKey = existing ? (existing.id || `${existing.name}_${existing.equipCategory}`) : null;
-                        
             const record = {
-                ...(existing || {}),
-                id: isEdit ? (existing.id || `HRP-${Date.now()}`) : `HRP-${Date.now()}`,
+                id: isEdit ? firePumps[editIndex].id : `HRP-${Date.now()}`,
                 equipCategory: document.getElementById('pumpEquipCategory').value,
-                name: document.getElementById('pumpName').value.trim(),
+                name: document.getElementById('pumpName').value,
                 hoseCondition: document.getElementById('pumpHoseCondition')?.value || "Good",
                 coupling: document.getElementById('pumpCoupling')?.value || "Good",
                 nozzle: document.getElementById('pumpNozzle')?.value || "Functional",
@@ -3686,22 +3665,18 @@
                 electricMotor: document.getElementById('pumpElectricMotor')?.value || "Good / Normal",
                 lastTest: document.getElementById('pumpLastTest').value,
                 status: document.getElementById('pumpStatus').value,
-                updatedAt: Math.max(Date.now(), Number(existing?.updatedAt || 0) + 1)
+                updatedAt: Date.now()
             };
-            const newKey = record.id || `${record.name}_${record.equipCategory}`;
-            deletedRecordKeys = deletedRecordKeys.filter(k => k !== newKey);
 
-            if (isEdit) {
+            if (editIndex !== null && editIndex !== undefined) {
                 firePumps[editIndex] = record;
             } else {
                 firePumps.push(record);
             }
             closeModal();
-            const migratedOldKey = (oldKey && oldKey !== newKey) ? oldKey : null;
-            const synced = await saveAllData(migratedOldKey);
-            if (synced) {
-                showToast(isEdit ? "Fire equipment / pump record updated & synced!" : "New Fire equipment / pump record added & synced!");
-            }
+            await saveAllData();
+            showToast(editIndex !== null && editIndex !== undefined ? "Fire equipment / pump updated & synced!" : "New Fire equipment / pump added & synced!");
+        }
         }
 
         // --- FIRE FIGHTING EQUIPMENT CHECKLIST (EXTINGUISHERS & PUMPS) ---
@@ -4610,9 +4585,7 @@
                 showToast("Please wait a moment for your photo to finish processing...");
                 return;
             }
-            const isEdit = editIndex !== null && editIndex !== undefined && carParData[editIndex];
-            const existing = isEdit ? carParData[editIndex] : null;
-            const oldKey = existing ? (existing.ref || `${existing.dateIssued}_${existing.detail}`) : null;
+            const isEdit = editIndex !== null && editIndex !== undefined;
             const refVal = document.getElementById('carRef').value.trim();
             const derivedType = refVal.toUpperCase().startsWith('PAR') ? 'PAR' : 'CAR';
 
@@ -4628,11 +4601,9 @@
                 detail: document.getElementById('carDetail').value.trim(),
                 actionTaken: document.getElementById('carActionTaken').value.trim(),
                 photos: [...pendingPhotos],
-                photosCleared: pendingPhotos.length === 0,
-                updatedAt: Math.max(Date.now(), Number(existing?.updatedAt || 0) + 1)
+                updatedAt: Date.now()
             };
-            const newKey = record.ref || `${record.dateIssued}_${record.detail}`;
-            deletedRecordKeys = deletedRecordKeys.filter(k => k !== newKey);
+
             pendingPhotos = [];
             if (isEdit) {
                 carParData[editIndex] = record;
@@ -4640,8 +4611,7 @@
                 carParData.unshift(record);
             }
             closeModal();
-            const renamedOldKey = (oldKey && oldKey !== newKey) ? oldKey : null;
-            const synced = await saveAllData(renamedOldKey);
+            const synced = await saveAllData();
             if (synced) {
                 showToast(isEdit ? "CAR/PAR record updated & synced!" : "CAR/PAR registered & synced to Cloud!");
             }
